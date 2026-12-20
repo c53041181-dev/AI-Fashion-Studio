@@ -86,7 +86,8 @@ private fun FashionStudioApp() {
     var nextLayerId by remember { mutableIntStateOf(1) }
     val context = LocalContext.current
     val lookPrefs = remember { context.getSharedPreferences("fashion_studio", android.content.Context.MODE_PRIVATE) }
-    var savedLooks by remember { mutableStateOf(lookPrefs.getStringSet("saved_looks", emptySet())?.toList()?.sorted() ?: emptyList()) }
+    val initialSavedLooks: List<String> = lookPrefs.getStringSet("saved_looks", emptySet<String>())?.toList()?.sorted() ?: listOf()
+    var savedLooks by remember { mutableStateOf(initialSavedLooks) }
     var selectedStyle by remember { mutableStateOf("Элегантный") }
     var bodyPreference by remember { mutableStateOf("Сбалансированный силуэт") }
     var occasion by remember { mutableStateOf("На каждый день") }
