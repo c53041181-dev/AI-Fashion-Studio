@@ -84,6 +84,7 @@ private fun FashionStudioApp() {
     var tryOnLayers by remember { mutableStateOf(listOf<TryOnLayer>()) }
     var selectedLayerId by remember { mutableIntStateOf(-1) }
     var nextLayerId by remember { mutableIntStateOf(1) }
+    val context = LocalContext.current
     val lookPrefs = remember { context.getSharedPreferences("fashion_studio", android.content.Context.MODE_PRIVATE) }
     var savedLooks by remember { mutableStateOf(lookPrefs.getStringSet("saved_looks", emptySet())?.toList()?.sorted() ?: emptyList()) }
     var selectedStyle by remember { mutableStateOf("Элегантный") }
@@ -91,7 +92,6 @@ private fun FashionStudioApp() {
     var occasion by remember { mutableStateOf("На каждый день") }
     var selectedColor by remember { mutableStateOf(Color(0xFFFF5C9A)) }
     var notice by remember { mutableStateOf("") }
-    val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         photo = uri
         if (uri != null) { tryOnLayers = emptyList(); selectedLayerId = -1 }
@@ -154,9 +154,9 @@ private fun FashionStudioApp() {
                             onReset = { id -> tryOnLayers = tryOnLayers.map { if (it.id == id) it.copy(x = 0f, y = 0f, scale = 1f, rotation = 0f) else it } },
                             onSave = { val names = tryOnLayers.joinToString(" + ") { it.garment.name }; if (names.isNotBlank()) { savedLooks = (savedLooks + "${selectedStyle}: $names").distinct(); lookPrefs.edit().putStringSet("saved_looks", savedLooks.toSet()).apply(); notice = tr("Образ добавлен в галерею", "Look saved to gallery", "造型已保存到图库") } }
                         )
-                        Page.STYLIST -> StylistPage(tr, photo, picker, selectedStyle, { selectedStyle = it }, occasion, { occasion = it }, bodyPreference, { bodyPreference = it }, onApply = { garment -> selectedGarment = garment; page = Page.FIT; notice = tr("Вещь выбрана — настрой её на фото", "Item selected — adjust it on your photo", "服装已选择，请在照片上调整") })
-                        Page.WARDROBE -> WardrobePage(tr, onChoose = { selectedGarment = it; page = Page.FIT })
-                        Page.GALLERY -> GalleryPage(tr, savedLooks, onClear = { savedLooks = emptyList(); lookPrefs.edit().remove("saved_looks").apply() })
+                        Page.STYLIST -> StylistPage(tr, photo, picker, selectedStyle, { selectedStyle = it }, occasion, { occasion = it }, bodyPreference, { bodyPreference = it }, onApply = { garment -> selectedGarment = garment; val layer = TryOnLayer(nextLayerId++, garment); tryOnLayers = if (tryOnLayers.any { it.garment == garment }) tryOnLayers else tryOnLayers + layer; selectedLayerId = tryOnLayers.last().id; page = Page.FIT; notice = tr("Вещь добавлена в примерку", "Item added to try-on", "服装已添加到试衣") })
+                        Page.WARDROBE -> WardrobePage(tr, onChoose = { garment -> selectedGarment = garment; val layer = TryOnLayer(nextLayerId++, garment); tryOnLayers = if (tryOnLayers.any { it.garment == garment }) tryOnLayers else tryOnLayers + layer; selectedLayerId = tryOnLayers.last().id; page = Page.FIT })
+                        Page.GALLERY -> GalleryPage(tr, savedLooks, onClear = { savedLooks = emptyList<String>(); lookPrefs.edit().remove("saved_looks").apply() })
                         Page.COLORS -> ColorsPage(tr, selectedColor, { selectedColor = it })
                     }
                     if (notice.isNotBlank()) Text(notice, color = Color(0xFF7C3AC4), fontWeight = FontWeight.SemiBold)
@@ -254,7 +254,7 @@ private fun FitPage(
     Text(if (fullLookMode) tr("Добавляй несколько вещей и настраивай каждую отдельно.", "Add multiple pieces and adjust each separately.", "添加多件服装并分别调整。") else tr("Выбери одну вещь. При добавлении новой она заменит текущую.", "Choose one piece. Adding another replaces the current one.", "选择一件服装，添加新服装时将替换当前服装。"), color = Color.Gray, fontSize = 11.sp)
     Text(tr("ВЫБЕРИ ВЕЩЬ", "CHOOSE AN ITEM", "选择服装"), color = Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(garments) { item -> FilterChip(selected = layers.any { it.garment == item }, onClick = { if (fullLookMode) onAdd(item) else { layers.forEach { onRemove(it.id) }; onAdd(item) } }, label = { Text("${item.emoji} ${item.name}") }) }
+        items(items = garments) { item: Garment -> FilterChip(selected = layers.any { it.garment == item }, onClick = { if (fullLookMode) onAdd(item) else { layers.forEach { onRemove(it.id) }; onAdd(item) } }, label = { Text("${item.emoji} ${item.name}") }) }
     }
     if (layers.isNotEmpty()) {
         Text(tr("ЭЛЕМЕНТЫ ОБРАЗА", "OUTFIT LAYERS", "搭配单品"), color = Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -297,7 +297,7 @@ private fun StylistPage(
     }
     Text(tr("ВЫБЕРИ СТИЛЬ", "CHOOSE A STYLE", "选择风格"), fontSize = 11.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
     val styles = listOf("Повседневный", "Элегантный", "Молодёжный", "Вечерний", "Спортивный", "Романтичный", "Деловой", "Минимализм", "Бохо")
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(styles) { item -> FilterChip(selected = style == item, onClick = { onStyle(item) }, label = { Text("${styleEmoji(item)} $item") }) } }
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(items = styles) { item: String -> FilterChip(selected = style == item, onClick = { onStyle(item) }, label = { Text("${styleEmoji(item)} $item") }) } }
     Text(tr("ПОВОД", "OCCASION", "场合"), fontSize = 11.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf("На каждый день", "Работа / учёба", "Встреча", "Праздник", "Путешествие", "Прогулка").chunked(2).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { item -> FilterChip(selected = occasion == item, onClick = { onOccasion(item) }, label = { Text(item) }) } } }
@@ -352,7 +352,7 @@ private fun WardrobePage(tr: (String, String, String) -> String, onChoose: (Garm
     val filtered = garments.filter { (category == "Все" || it.category == category) && it.name.contains(query, ignoreCase = true) }
     Text(tr("Каталог вещей для ручной примерки", "A catalog for manual fitting", "手动试衣服装目录"), color = Color.Gray, fontSize = 13.sp)
     OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Поиск одежды", "Search clothing", "搜索服装")) }, leadingIcon = { Icon(Icons.Default.Search, null) }, trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, null) } })
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(categories) { item -> FilterChip(selected = category == item, onClick = { category = item }, label = { Text(when(item) { "Все" -> tr("Все", "All", "全部"); "Верх" -> tr("Верх", "Tops", "上装"); "Низ" -> tr("Низ", "Bottoms", "下装"); else -> tr("Аксессуары", "Accessories", "配饰") }) }) } }
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(items = categories) { item: String -> FilterChip(selected = category == item, onClick = { category = item }, label = { Text(when(item) { "Все" -> tr("Все", "All", "全部"); "Верх" -> tr("Верх", "Tops", "上装"); "Низ" -> tr("Низ", "Bottoms", "下装"); else -> tr("Аксессуары", "Accessories", "配饰") }) }) } }
     Text(tr("Найдено", "Items found", "找到服装") + ": ${filtered.size}", color = Color.Gray, fontSize = 11.sp)
     if (filtered.isEmpty()) Text(tr("Ничего не найдено. Попробуй изменить запрос.", "No items found. Try another search.", "没有找到服装，请尝试其他关键词。"), color = Color.Gray)
     filtered.chunked(2).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { row.forEach { item -> Card(Modifier.weight(1f).clickable { onChoose(item) }, colors = CardDefaults.cardColors(containerColor = Color.White)) { Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) { if (item.imageRes != 0) Image(painter = painterResource(item.imageRes), contentDescription = item.name, modifier = Modifier.fillMaxWidth().height(145.dp), contentScale = ContentScale.Fit) else Box(Modifier.fillMaxWidth().height(145.dp), contentAlignment = Alignment.Center) { Text(item.emoji, fontSize = 58.sp) }; Text(item.name, fontWeight = FontWeight.Bold); Text(item.category, color = Color.Gray, fontSize = 10.sp); Text(tr("Добавить в примерку", "Add to fitting", "添加到试衣"), color = Color(0xFF8A45D6), fontSize = 10.sp) } } }; if (row.size == 1) Spacer(Modifier.weight(1f)) } }
