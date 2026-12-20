@@ -131,7 +131,7 @@ private fun FashionStudioApp() {
                             overlayRotation, { overlayRotation = it }, selectedColor,
                             onSave = { savedLooks = (savedLooks + "${selectedStyle}: ${selectedGarment.name}").distinct(); notice = tr("Образ добавлен в галерею", "Look saved to gallery", "造型已保存到图库") }
                         )
-                        Page.STYLIST -> StylistPage(tr, selectedStyle, { selectedStyle = it; selectedGarment = styleGarment(it) }, occasion, { occasion = it }, bodyPreference, { bodyPreference = it }, onApply = { page = Page.FIT; notice = tr("Образ подобран — добавь вещи на фото", "Look selected — add pieces to your photo", "造型已选择，请添加服装") })
+                        Page.STYLIST -> StylistPage(tr, photo, picker, selectedStyle, { selectedStyle = it }, occasion, { occasion = it }, bodyPreference, { bodyPreference = it }, onApply = { garment -> selectedGarment = garment; page = Page.FIT; notice = tr("Вещь выбрана — настрой её на фото", "Item selected — adjust it on your photo", "服装已选择，请在照片上调整") })
                         Page.WARDROBE -> WardrobePage(tr, onChoose = { selectedGarment = it; page = Page.FIT })
                         Page.GALLERY -> GalleryPage(tr, savedLooks, onClear = { savedLooks = emptyList() })
                         Page.COLORS -> ColorsPage(tr, selectedColor, { selectedColor = it })
@@ -213,18 +213,70 @@ private fun FitPage(
 }
 
 @Composable
-private fun StylistPage(tr: (String, String, String) -> String, style: String, onStyle: (String) -> Unit, occasion: String, onOccasion: (String) -> Unit, body: String, onBody: (String) -> Unit, onApply: () -> Unit) {
-    Text(tr("Подберём сочетание по твоим предпочтениям", "Build a look from your preferences", "根据你的喜好搭配造型"), color = Color.Gray, fontSize = 13.sp)
-    Text(tr("ВЫБЕРИ НАПРАВЛЕНИЕ", "CHOOSE A STYLE", "选择风格"), fontSize = 11.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+private fun StylistPage(
+    tr: (String, String, String) -> String, photo: Uri?,
+    picker: androidx.activity.compose.ManagedActivityResultLauncher<String, Uri?>,
+    style: String, onStyle: (String) -> Unit,
+    occasion: String, onOccasion: (String) -> Unit,
+    body: String, onBody: (String) -> Unit,
+    onApply: (Garment) -> Unit
+) {
+    Text(tr("Сначала добавь фото — оно будет основой для ручной примерки.", "Add a photo first — it will be the base for manual try-on.", "先上传照片，作为手动试衣的基础。"), color = Color.Gray, fontSize = 13.sp)
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (photo != null) AndroidView(factory = { ctx -> ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP } }, update = { it.setImageURI(photo) }, modifier = Modifier.size(88.dp).clip(RoundedCornerShape(14.dp)))
+            else Box(Modifier.size(88.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFFF2E8FA)), contentAlignment = Alignment.Center) { Icon(Icons.Default.AddAPhoto, null, tint = Color(0xFF8A45D6), modifier = Modifier.size(32.dp)) }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(if (photo == null) tr("Фото ещё не выбрано", "No photo selected", "尚未选择照片") else tr("Фото добавлено", "Photo added", "照片已添加"), fontWeight = FontWeight.Bold)
+                Text(tr("Желательно фото в полный рост", "A full-body photo works best", "全身照片效果更好"), color = Color.Gray, fontSize = 11.sp)
+                TextButton(onClick = { picker.launch("image/*") }) { Text(tr("Выбрать / заменить", "Choose / replace", "选择/更换")) }
+            }
+        }
+    }
+    Text(tr("ВЫБЕРИ СТИЛЬ", "CHOOSE A STYLE", "选择风格"), fontSize = 11.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
     val styles = listOf("Повседневный", "Элегантный", "Молодёжный", "Вечерний", "Спортивный")
-    styles.forEach { s -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (style == s) Color(0xFFF0E4FF) else Color.White).clickable { onStyle(s) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) { Text(styleEmoji(s), fontSize = 24.sp); Spacer(Modifier.width(12.dp)); Text(s, Modifier.weight(1f), fontWeight = FontWeight.SemiBold); if (style == s) Icon(Icons.Default.CheckCircle, null, tint = Color(0xFF8A45D6)) } }
-    Text(tr("КУДА СОБИРАЕШЬСЯ?", "WHAT'S THE OCCASION?", "穿着场合"), fontSize = 11.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
-    listOf("На каждый день", "Работа / учёба", "Встреча", "Праздник").forEach { FilterChip(selected = occasion == it, onClick = { onOccasion(it) }, label = { Text(it) }) }
-    Text(tr("КАКОЙ СИЛУЭТ ТЕБЕ НРАВИТСЯ?", "WHICH SILHOUETTE DO YOU LIKE?", "你喜欢哪种廓形？"), fontSize = 11.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
-    listOf("Сбалансированный силуэт", "Свободный крой", "Приталенный крой", "Акцент на талии", "Удлинённые линии").forEach { FilterChip(selected = body == it, onClick = { onBody(it) }, label = { Text(it) }) }
-    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF3E9FF))) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(tr("ТВОЯ ИДЕЯ ОБРАЗА", "YOUR OUTFIT IDEA", "你的造型灵感"), fontWeight = FontWeight.Bold, color = Color(0xFF7836B7)); Text("${styleEmoji(style)}  $style", fontSize = 20.sp, fontWeight = FontWeight.Bold); Text(tr("Для ситуации: $occasion. Предпочтение: $body. Попробуй сочетать базовую вещь с одним выразительным акцентом.", "Occasion: $occasion. Fit preference: $body. Try a basic piece with one statement accent.", "场合：$occasion。廓形偏好：$body。尝试基础单品搭配一件亮点单品。"), fontSize = 13.sp) } }
-    Button(onClick = onApply, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.AutoAwesome, null); Spacer(Modifier.width(8.dp)); Text(tr("Примерить этот стиль", "Try this style", "试穿此风格")) }
-    Text(tr("Подбор основан на выбранных тобой предпочтениях и каталоге, а не на автоматическом распознавании фигуры.", "Suggestions use your selected preferences and catalog, not automatic body recognition.", "推荐基于你选择的偏好和目录，不会自动识别身材。"), color = Color.Gray, fontSize = 11.sp)
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(styles) { item -> FilterChip(selected = style == item, onClick = { onStyle(item) }, label = { Text("${styleEmoji(item)} $item") }) } }
+    Text(tr("ПОВОД", "OCCASION", "场合"), fontSize = 11.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("На каждый день", "Работа / учёба", "Встреча", "Праздник").chunked(2).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { item -> FilterChip(selected = occasion == item, onClick = { onOccasion(item) }, label = { Text(item) }) } } }
+    }
+    Text(tr("ПРЕДПОЧТЕНИЕ ПО КРОЮ", "FIT PREFERENCE", "版型偏好"), fontSize = 11.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("Сбалансированный силуэт", "Свободный крой", "Приталенный крой", "Акцент на талии", "Удлинённые линии").chunked(2).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { item -> FilterChip(selected = body == item, onClick = { onBody(item) }, label = { Text(item, fontSize = 11.sp) }) } } }
+    }
+    val recommendations = outfitSuggestions(style, occasion, body)
+    Text(tr("ПЯТЬ ИДЕЙ ОБРАЗА", "FIVE OUTFIT IDEAS", "五套搭配灵感"), fontSize = 11.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
+    recommendations.forEachIndexed { index, item ->
+        Card(colors = CardDefaults.cardColors(containerColor = if (index == 0) Color(0xFFF3E9FF) else Color.White)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(item.emoji, fontSize = 24.sp); Spacer(Modifier.width(10.dp)); Column(Modifier.weight(1f)) { Text(item.title, fontWeight = FontWeight.Bold); Text("${style} · ${occasion}", color = Color.Gray, fontSize = 10.sp) }; Text("№${index + 1}", color = Color(0xFF8A45D6), fontWeight = FontWeight.Bold) }
+                Text(item.description, fontSize = 12.sp, color = Color(0xFF62596B))
+                OutlinedButton(onClick = { onApply(item.garment) }, modifier = Modifier.fillMaxWidth()) { Text(tr("Выбрать вещь для примерки", "Choose item to try on", "选择服装试穿")) }
+            }
+        }
+    }
+    Text(tr("Подбор использует выбранный стиль, повод и предпочтение по крою. Фото показывается как основа примерки; автоматического распознавания фигуры пока нет.", "Suggestions use your selected style, occasion and fit preference. Your photo is the try-on canvas; automatic body recognition is not included yet.", "推荐根据你选择的风格、场合和版型偏好生成。照片用于试衣，目前不包含自动身形识别。"), color = Color.Gray, fontSize = 11.sp)
+}
+
+private data class OutfitIdea(val emoji: String, val title: String, val description: String, val garment: Garment)
+
+private fun outfitSuggestions(style: String, occasion: String, fit: String): List<OutfitIdea> {
+    val base = when (style) {
+        "Элегантный" -> listOf("👗" to "Платье миди", "👚" to "Блузка и юбка", "👖" to "Брюки и жакет", "👠" to "Монохромный комплект", "👜" to "Образ с акцентной сумкой")
+        "Молодёжный" -> listOf("👕" to "Футболка и джинсы", "🧥" to "Куртка и базовый топ", "🩳" to "Шорты и футболка", "👟" to "Уличный casual", "🧢" to "Образ с кепкой")
+        "Вечерний" -> listOf("👗" to "Платье для выхода", "👚" to "Нарядный топ и юбка", "👖" to "Брюки и эффектная блузка", "✨" to "Лаконичный вечерний комплект", "👜" to "Образ с ярким аксессуаром")
+        "Спортивный" -> listOf("👟" to "Спортивный комплект", "👕" to "Футболка и джоггеры", "🧥" to "Худи и легинсы", "🩳" to "Шорты и топ", "🎒" to "Образ для прогулки")
+        else -> listOf("👕" to "Футболка и джинсы", "👚" to "Блузка и прямые брюки", "🧥" to "Лёгкая куртка и база", "👗" to "Простое платье", "👟" to "Комфортный комплект")
+    }
+    val descriptions = listOf(
+        "Базовая вещь и спокойные аксессуары.",
+        "Сочетание фактур и удобный крой.",
+        "Можно дополнить верхним слоем.",
+        "Собранный комплект с одним акцентом.",
+        "Заверши образ подходящей обувью и сумкой."
+    )
+    return base.mapIndexed { i, pair -> OutfitIdea(pair.first, pair.second, "${descriptions[i]} ${if (fit == "Свободный крой") "Выбирай более свободную посадку." else if (fit == "Приталенный крой" || fit == "Акцент на талии") "Можно добавить пояс или подчеркнуть линию талии." else "Подбирай посадку так, чтобы тебе было комфортно."} ${if (occasion == "Праздник") "Для особого случая." else if (occasion == "Работа / учёба") "Подойдёт для деловой повседневности." else "Подстрой под свой день."}", when (i) { 0 -> styleGarment(style); 1 -> garments[1]; 2 -> garments[4]; 3 -> garments[0]; else -> garments[8] }) }
 }
 
 @Composable
