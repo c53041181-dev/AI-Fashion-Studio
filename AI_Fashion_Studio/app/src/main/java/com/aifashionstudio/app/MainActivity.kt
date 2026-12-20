@@ -9,7 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
 private enum class Language { RU, EN, ZH }
 private enum class Page { HOME, FIT, STYLIST, WARDROBE, GALLERY, COLORS }
 private data class Garment(val name: String, val emoji: String, val category: String)
+private data class TryOnLayer(val id: Int, val garment: Garment, val x: Float = 0f, val y: Float = 0f, val scale: Float = 1f, val rotation: Float = 0f)
 
 private val garments = listOf(
     Garment("Платье", "👗", "Верх"), Garment("Блузка", "👚", "Верх"),
@@ -62,10 +63,9 @@ private fun FashionStudioApp() {
     var page by remember { mutableStateOf(Page.HOME) }
     var photo by remember { mutableStateOf<Uri?>(null) }
     var selectedGarment by remember { mutableStateOf(garments[0]) }
-    var overlayX by remember { mutableFloatStateOf(0f) }
-    var overlayY by remember { mutableFloatStateOf(0f) }
-    var overlayScale by remember { mutableFloatStateOf(1f) }
-    var overlayRotation by remember { mutableFloatStateOf(0f) }
+    var tryOnLayers by remember { mutableStateOf(listOf<TryOnLayer>()) }
+    var selectedLayerId by remember { mutableIntStateOf(-1) }
+    var nextLayerId by remember { mutableIntStateOf(1) }
     var savedLooks by remember { mutableStateOf(listOf<String>()) }
     var selectedStyle by remember { mutableStateOf("Элегантный") }
     var bodyPreference by remember { mutableStateOf("Сбалансированный силуэт") }
@@ -75,7 +75,7 @@ private fun FashionStudioApp() {
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         photo = uri
-        if (uri != null) { overlayX = 0f; overlayY = 0f }
+        if (uri != null) { tryOnLayers = emptyList(); selectedLayerId = -1 }
     }
 
     val isRu = language == Language.RU
@@ -126,10 +126,14 @@ private fun FashionStudioApp() {
                     when (page) {
                         Page.HOME -> HomePage(tr, onTry = { page = Page.FIT }, onStyle = { page = Page.STYLIST }, onWardrobe = { page = Page.WARDROBE }, onColors = { page = Page.COLORS })
                         Page.FIT -> FitPage(
-                            tr, photo, picker, selectedGarment, { selectedGarment = it }, overlayX, overlayY,
-                            { dx, dy -> overlayX += dx; overlayY += dy }, overlayScale, { overlayScale = it },
-                            overlayRotation, { overlayRotation = it }, selectedColor,
-                            onSave = { savedLooks = (savedLooks + "${selectedStyle}: ${selectedGarment.name}").distinct(); notice = tr("Образ добавлен в галерею", "Look saved to gallery", "造型已保存到图库") }
+                            tr = tr, photo = photo, picker = picker, layers = tryOnLayers,
+                            selectedLayerId = selectedLayerId,
+                            onAdd = { item -> val layer = TryOnLayer(nextLayerId++, item); tryOnLayers = tryOnLayers + layer; selectedLayerId = layer.id },
+                            onSelect = { selectedLayerId = it },
+                            onTransform = { id, dx, dy, zoom, turn -> tryOnLayers = tryOnLayers.map { layer -> if (layer.id == id) layer.copy(x = layer.x + dx, y = layer.y + dy, scale = (layer.scale * zoom).coerceIn(.35f, 3f), rotation = (layer.rotation + turn).coerceIn(-180f, 180f)) else layer } },
+                            onRemove = { id -> tryOnLayers = tryOnLayers.filterNot { it.id == id }; if (selectedLayerId == id) selectedLayerId = tryOnLayers.firstOrNull()?.id ?: -1 },
+                            onReset = { id -> tryOnLayers = tryOnLayers.map { if (it.id == id) it.copy(x = 0f, y = 0f, scale = 1f, rotation = 0f) else it } },
+                            onSave = { val names = tryOnLayers.joinToString(" + ") { it.garment.name }; if (names.isNotBlank()) { savedLooks = (savedLooks + "${selectedStyle}: $names").distinct(); notice = tr("Образ добавлен в галерею", "Look saved to gallery", "造型已保存到图库") } }
                         )
                         Page.STYLIST -> StylistPage(tr, photo, picker, selectedStyle, { selectedStyle = it }, occasion, { occasion = it }, bodyPreference, { bodyPreference = it }, onApply = { garment -> selectedGarment = garment; page = Page.FIT; notice = tr("Вещь выбрана — настрой её на фото", "Item selected — adjust it on your photo", "服装已选择，请在照片上调整") })
                         Page.WARDROBE -> WardrobePage(tr, onChoose = { selectedGarment = it; page = Page.FIT })
@@ -176,12 +180,21 @@ private fun FeatureCard(emoji: String, title: String, subtitle: String, modifier
 
 @Composable
 private fun FitPage(
-    tr: (String, String, String) -> String, photo: Uri?, picker: androidx.activity.compose.ManagedActivityResultLauncher<String, Uri?>,
-    garment: Garment, onGarment: (Garment) -> Unit, x: Float, y: Float, onDrag: (Float, Float) -> Unit,
-    scale: Float, onScale: (Float) -> Unit, rotation: Float, onRotation: (Float) -> Unit, tint: Color, onSave: () -> Unit
+    tr: (String, String, String) -> String,
+    photo: Uri?,
+    picker: androidx.activity.compose.ManagedActivityResultLauncher<String, Uri?>,
+    layers: List<TryOnLayer>,
+    selectedLayerId: Int,
+    onAdd: (Garment) -> Unit,
+    onSelect: (Int) -> Unit,
+    onTransform: (Int, Float, Float, Float, Float) -> Unit,
+    onRemove: (Int) -> Unit,
+    onReset: (Int) -> Unit,
+    onSave: () -> Unit
 ) {
+    var fullLookMode by remember { mutableStateOf(true) }
     Text(tr("ФОТОМОДЕЛЬ", "YOUR PHOTO", "你的照片"), color = Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-    Box(Modifier.fillMaxWidth().height(360.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xFFF0EAF5)), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().height(390.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xFFF0EAF5)), contentAlignment = Alignment.Center) {
         if (photo == null) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.AddAPhoto, null, tint = Color(0xFF8A45D6), modifier = Modifier.size(42.dp))
@@ -191,25 +204,48 @@ private fun FitPage(
             }
         } else {
             AndroidView(factory = { ctx -> ImageView(ctx).apply { scaleType = ImageView.ScaleType.FIT_CENTER } }, update = { it.setImageURI(photo) }, modifier = Modifier.fillMaxSize())
-            Text(garment.emoji, fontSize = (76 * scale).coerceIn(32f, 150f).sp, modifier = Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }.graphicsLayer { rotationZ = rotation }.pointerInput(garment, scale, rotation) { detectDragGestures { change, drag -> change.consume(); onDrag(drag.x, drag.y) } })
-            Surface(Modifier.align(Alignment.TopEnd).padding(8.dp), color = Color.White.copy(alpha = .9f), shape = CircleShape) { Text(tr("Перетаскивай вещь пальцем", "Drag the item with your finger", "用手指拖动服装"), Modifier.padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 10.sp) }
+            layers.forEach { layer ->
+                Text(
+                    layer.garment.emoji,
+                    fontSize = 76.sp,
+                    modifier = Modifier
+                        .graphicsLayer { translationX = layer.x; translationY = layer.y; scaleX = layer.scale; scaleY = layer.scale; rotationZ = layer.rotation }
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (selectedLayerId == layer.id) Color.White.copy(alpha = .28f) else Color.Transparent)
+                        .pointerInput(layer.id) { detectTransformGestures { _, pan, zoom, rotation -> onSelect(layer.id); onTransform(layer.id, pan.x, pan.y, zoom, rotation) } }
+                )
+            }
+            Surface(Modifier.align(Alignment.TopCenter).padding(8.dp), color = Color.White.copy(alpha = .92f), shape = RoundedCornerShape(20.dp)) {
+                Text(tr("Касайся вещи и двигай двумя пальцами", "Touch an item; use two fingers to adjust", "触碰服装并用双指调整"), Modifier.padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 10.sp)
+            }
         }
     }
     OutlinedButton(onClick = { picker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.PhotoLibrary, null); Spacer(Modifier.width(8.dp)); Text(tr("Выбрать / заменить фото", "Choose / replace photo", "选择/更换照片")) }
+    Text(tr("РЕЖИМ ПРИМЕРКИ", "TRY-ON MODE", "试衣模式"), color = Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = !fullLookMode, onClick = { fullLookMode = false }, label = { Text(tr("Одна вещь", "Single item", "单件服装")) })
+        FilterChip(selected = fullLookMode, onClick = { fullLookMode = true }, label = { Text(tr("Полный комплект", "Full outfit", "整套搭配")) })
+    }
+    Text(if (fullLookMode) tr("Добавляй несколько вещей и настраивай каждую отдельно.", "Add multiple pieces and adjust each separately.", "添加多件服装并分别调整。") else tr("Выбери одну вещь. При добавлении новой она заменит текущую.", "Choose one piece. Adding another replaces the current one.", "选择一件服装，添加新服装时将替换当前服装。"), color = Color.Gray, fontSize = 11.sp)
     Text(tr("ВЫБЕРИ ВЕЩЬ", "CHOOSE AN ITEM", "选择服装"), color = Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(garments) { item -> FilterChip(selected = garment == item, onClick = { onGarment(item) }, label = { Text("${item.emoji} ${item.name}") }) }
+        items(garments) { item -> FilterChip(selected = layers.any { it.garment == item }, onClick = { if (fullLookMode) onAdd(item) else { layers.forEach { onRemove(it.id) }; onAdd(item) } }, label = { Text("${item.emoji} ${item.name}") }) }
     }
-    Text(tr("Настройка примерки", "Fitting controls", "试衣调整"), fontWeight = FontWeight.Bold)
-    Text(tr("Размер", "Size", "大小"), fontSize = 12.sp)
-    Slider(value = scale, onValueChange = onScale, valueRange = .5f..1.8f)
-    Text(tr("Поворот", "Rotation", "旋转"), fontSize = 12.sp)
-    Slider(value = rotation, onValueChange = onRotation, valueRange = -45f..45f)
+    if (layers.isNotEmpty()) {
+        Text(tr("ЭЛЕМЕНТЫ ОБРАЗА", "OUTFIT LAYERS", "搭配单品"), color = Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        layers.forEach { layer ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (selectedLayerId == layer.id) Color(0xFFF1E5FF) else Color.White).clickable { onSelect(layer.id) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(layer.garment.emoji, fontSize = 24.sp); Spacer(Modifier.width(8.dp)); Text(layer.garment.name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = { onReset(layer.id) }) { Text(tr("Сброс", "Reset", "重置")) }
+                IconButton(onClick = { onRemove(layer.id) }) { Icon(Icons.Default.DeleteOutline, tr("Удалить", "Remove", "删除")) }
+            }
+        }
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { onScale(1f); onRotation(0f) }, modifier = Modifier.weight(1f)) { Text(tr("Сбросить", "Reset", "重置")) }
-        Button(onClick = onSave, modifier = Modifier.weight(1f), enabled = photo != null) { Icon(Icons.Default.Favorite, null); Spacer(Modifier.width(6.dp)); Text(tr("Сохранить образ", "Save look", "保存造型")) }
+        OutlinedButton(onClick = { layers.forEach { onRemove(it.id) } }, modifier = Modifier.weight(1f), enabled = layers.isNotEmpty()) { Text(tr("Очистить", "Clear", "清空")) }
+        Button(onClick = onSave, modifier = Modifier.weight(1f), enabled = photo != null && layers.isNotEmpty()) { Icon(Icons.Default.Favorite, null); Spacer(Modifier.width(6.dp)); Text(tr("Сохранить", "Save", "保存")) }
     }
-    Text(tr("Это ручной визуальный макет: эмодзи обозначают вещи и не заменяют одежду реалистично. Следующий этап — подключение графических шаблонов одежды.", "This is a manual visual mock-up: icons represent clothing and do not realistically replace garments. Graphic clothing assets can be added next.", "这是手动视觉原型：图标代表服装，尚不能真实替换照片中的衣服。下一阶段可加入服装图形素材。"), color = Color.Gray, fontSize = 11.sp)
+    Text(tr("Перемещение, масштаб и поворот выполняются жестами на выбранной вещи. Это ручная примерка с условными значками одежды, не реалистичная замена одежды на фото.", "Move, scale and rotate each item with touch gestures. This is a manual mock-up using clothing icons, not realistic garment replacement.", "可通过触控手势移动、缩放和旋转服装。这是使用服装图标的手动模拟，并非真实服装替换。"), color = Color.Gray, fontSize = 11.sp)
 }
 
 @Composable
