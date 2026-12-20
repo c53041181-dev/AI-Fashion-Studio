@@ -1,17 +1,17 @@
-# AI Fashion Studio — Android starter
+# AI Fashion Studio
 
-Android app prototype built with Kotlin and Jetpack Compose.
+Android application prototype built with Kotlin and Jetpack Compose.
 
-Included: photo picker, pose presets, outfit presets, prompt field, Russian/English/Simplified Chinese UI.
+## Current features (v0.2.0)
+- Russian, English and Chinese interface labels
+- Home dashboard and bottom navigation
+- Photo selection from the device
+- Manual clothing-item overlay represented by emoji icons; drag, scale and rotate controls
+- Preference-based outfit suggestions (no AI service required)
+- Clothing catalog, color palette page and session gallery
 
-Important: image generation / virtual try-on is not yet connected. The Generate button currently reports that an AI provider is required. Do not treat this prototype as a working AI image editor.
+## Important limitations
+This version is a free, offline-first manual prototype. Clothing icons are visual placeholders, not realistic garment cut-outs or AI virtual try-on. The gallery currently stores look descriptions for the current app session, not exported photos. Realistic garment segmentation, image rendering and persistent photo export are future development tasks.
 
-## Build APK
-The GitHub Actions workflow `.github/workflows/build-apk.yml` builds a debug APK:
-1. Upload this project to a GitHub repository.
-2. Open Actions → Build Android APK → Run workflow.
-3. Download the `AI-Fashion-Studio-debug-apk` artifact.
-
-Alternatively, open in Android Studio and choose Build → Build APK(s).
-
-Do not put AI provider secret keys in the APK. Add a secure HTTPS backend before connecting a cloud image-generation provider.
+## Build
+Open `AI_Fashion_Studio` in Android Studio and run the `app` configuration, or use the GitHub Actions workflow in `.github/workflows/build-apk.yml`.
